@@ -225,6 +225,25 @@ if [ -n "$opt_remove" ]; then
   exit 0
 fi
 
+# Preserve existing .machine.env settings on re-run (so bare `scripts/setup` is
+# idempotent), while letting explicit caller env vars and CLI flags win.
+caller_cache="${AGE_CACHE:-}"
+caller_cache_kc="${AGE_CACHE_KEYCHAIN:-}"
+caller_cache_ttl="${AGE_CACHE_TTL:-}"
+if [ -f "$repo_root/.machine.env" ]; then
+  # shellcheck disable=SC1091
+  . "$repo_root/.machine.env"
+fi
+[ -n "$caller_cache" ] && AGE_CACHE="$caller_cache"
+[ -n "$caller_cache_kc" ] && AGE_CACHE_KEYCHAIN="$caller_cache_kc"
+[ -n "$caller_cache_ttl" ] && AGE_CACHE_TTL="$caller_cache_ttl"
+if [ -z "$opt_identity" ] && [ -z "$opt_store" ] && [ -n "${AGE_IDENTITIES:-}" ]; then
+  primary_id="${AGE_IDENTITIES%% *}"
+  if [ -n "$(ac_registry_get "$primary_id" recipient)" ]; then
+    opt_identity="$primary_id"
+  fi
+fi
+
 # Resolve the backend (store): explicit --store wins; else, if --identity names an
 # identity already in the registry, reuse its backend; else default to file.
 # Creating a NEW named identity requires an explicit --store (its backend can't be
@@ -325,6 +344,14 @@ machine_import="@$repo_root/machines/$slug/AGENTS.md"
 agy_shared_import="@[agentkeep]($repo_root/AGENTS.md)"
 agy_machine_import="@[agentkeep-machine]($repo_root/machines/$slug/context.md)"
 ctx="$mdir/context.md"
+re_escape() { printf '%s' "$1" | sed 's/[][\.^$*+?(){}|]/\\&/g'; }
+import_re="^[[:space:]]*@.*($(re_escape "$repo_root")"
+# Literal ~ is intentional: matches older tilde-collapsed profile imports.
+# shellcheck disable=SC2088
+case "$repo_root" in
+  "$HOME"/*) import_re="${import_re}|$(re_escape "~/${repo_root#"$HOME"/}")" ;;
+esac
+import_re="${import_re}|agentkeep)"
 write_profile_imports() {
   local profile="$1" others="$2" s_imp="$3" m_imp="$4"
   {
@@ -349,7 +376,7 @@ rewire_profile() {
     return
   fi
   local others
-  others="$(grep -vE '^[[:space:]]*@.*agentkeep' "$profile" | sed '/^[[:space:]]*$/d' || true)"
+  others="$(grep -vE "$import_re" "$profile" | sed '/^[[:space:]]*$/d' || true)"
   if [ -n "$others" ] && [ "$opt_ingest" = 1 ]; then
     local marker="<!-- ingested from $label -->"
     if grep -qF "$marker" "$ctx" 2>/dev/null; then
@@ -366,7 +393,7 @@ rewire_profile() {
   else
     local wanted current
     wanted="$(printf '%s\n%s\n' "$s_imp" "$m_imp")"
-    current="$(grep -E '^[[:space:]]*@.*agentkeep' "$profile" | sed '/^[[:space:]]*$/d' || true)"
+    current="$(grep -E "$import_re" "$profile" | sed '/^[[:space:]]*$/d' || true)"
     if [ "$current" != "$wanted" ]; then
       if [ "$DRY" = 1 ]; then
         todo "$label: would normalize agentkeep imports"
@@ -468,7 +495,7 @@ else
   fi
   if grep -qF "$recipient" "$sops_f"; then
     ok "recipient in .sops.yaml"
-    if [ "$DRY" != 1 ] && "$repo_root/scripts/secret-get" EXAMPLE_API_TOKEN >/dev/null 2>&1; then
+    if [ "$DRY" != 1 ] && (ac_load_config && ac_decrypt_file "$repo_root/secrets/secrets.yaml" >/dev/null 2>&1); then
       ok "this machine can decrypt shared secrets"
     fi
   elif [ "$DRY" = 1 ]; then
@@ -551,7 +578,7 @@ else
     # here confuses the bash parser quote scanner and eats the rest of the file.)
     if [ "${AGE_CACHE:-0}" = 1 ]; then
       printf 'AGE_CACHE=1\n'
-      printf 'AGE_CACHE_KEYCHAIN=%s\n' "${AGE_CACHE_KEYCHAIN:-agentkeep}"
+      printf 'AGE_CACHE_KEYCHAIN=%s\n' "${AGE_CACHE_KEYCHAIN:-login}"
       if [ "${AGE_CACHE_TTL:-0}" != 0 ]; then
         printf 'AGE_CACHE_TTL=%s\n' "$AGE_CACHE_TTL"
       fi
@@ -596,17 +623,17 @@ else
     todo "core.hooksPath is '$cur' (not '$want'); leaving as-is — set manually if intended"
   else
     run "git -C '$repo_root' config --local core.hooksPath '$want'"
-    ok "core.hooksPath -> $want (pre-commit: plaintext-leak + inventory guard)"
+    ok "core.hooksPath -> $want (pre-commit: plaintext-leak guard)"
   fi
 fi
 
 # --- 9. verify + summary ------------------------------------------------------
 step "Verify"
 ok "machine-id -> $("$repo_root/scripts/machine-id")"
-if [ "$DRY" != 1 ] && "$repo_root/scripts/secret-get" EXAMPLE_API_TOKEN >/dev/null 2>&1; then
-  ok "secret-get (shared) works"
+if [ "$DRY" != 1 ] && (ac_load_config && ac_decrypt_file "$repo_root/secrets/secrets.yaml" >/dev/null 2>&1); then
+  ok "shared secrets decrypt works"
 else
-  todo "secret-get not verified (new machine not yet rekeyed, or hardware identity pending)"
+  todo "shared secrets decrypt not verified (new machine not yet rekeyed, or hardware identity pending)"
 fi
 
 step "Done"

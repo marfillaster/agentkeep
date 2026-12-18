@@ -50,8 +50,8 @@ passphrase to set or forget — it's already unlocked for your macOS session and
 encrypted at rest with your account password. Reads within a session are silent;
 the cache rides on your normal macOS login.
 
-**Stricter opt-in: a dedicated keychain** (`AGE_CACHE_KEYCHAIN=<name>`, created by
-`scripts/setup --cache` with a passphrase). It locks on sleep / logout / 1h idle
+**Stricter opt-in: a dedicated keychain** (`AGE_CACHE_KEYCHAIN=<name> scripts/setup --cache`,
+which creates the keychain with a passphrase). It locks on sleep / logout / 1h idle
 and isn't auto-unlocked, so the first read after re-login prompts for its passphrase
 — an explicit "unlock on re-login" gate. More secure, but a passphrase you must
 remember.
