@@ -8,7 +8,8 @@
 #   AGE_IDENTITIES   space-separated identity names, primary first
 #                    (default: "<machine-slug>-file")
 #   AGE_CACHE        1 to enable the session cache (default: 0)
-#   AGE_CACHE_KEYCHAIN  dedicated cache keychain name (default: agentkeep)
+#   AGE_CACHE_KEYCHAIN  cache keychain name (default: login; set a name for a
+#                       dedicated keychain)
 #   AGE_CACHE_TTL    seconds a cached bundle stays valid (default: 0 = no expiry;
 #                    86400 = one day). Expired entries are deleted on read.
 #
